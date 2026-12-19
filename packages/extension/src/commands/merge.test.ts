@@ -31,6 +31,7 @@ const mockListWorktrees = vi.fn();
 const mockListBranches = vi.fn();
 const mockAddWorktreeExisting = vi.fn();
 const mockRemoveWorktree = vi.fn();
+const mockPruneWorktrees = vi.fn();
 
 vi.mock('@lumi-ops/cli', () => ({
   kill: (...args: any[]) => mockKill(...args),
@@ -41,6 +42,7 @@ vi.mock('@lumi-ops/cli', () => ({
     listBranches: mockListBranches,
     addWorktreeExisting: mockAddWorktreeExisting,
     removeWorktree: mockRemoveWorktree,
+    pruneWorktrees: mockPruneWorktrees,
   })),
   getClonesDir: vi.fn((root: string) => `${root}.worktrees`),
   getRepoStorageDir: vi.fn((root: string) => `${root}.worktrees`),
@@ -87,6 +89,8 @@ describe('registerMergeCommands', () => {
     mockReadFileSync.mockReturnValue(JSON.stringify({
       'feat/test': { baseBranch: 'main' },
     }));
+    mockPruneWorktrees.mockResolvedValue(undefined);
+    mockRemoveWorktree.mockResolvedValue(undefined);
   });
 
   it('registers lumi-ops.merge command', () => {
@@ -308,7 +312,8 @@ describe('registerMergeCommands', () => {
         cwd: '/repo.worktrees/develop',
       }));
       // Temp worktree cleaned up after merge
-      expect(mockRemoveWorktree).toHaveBeenCalledWith('/repo.worktrees/develop');
+      expect(mockRemoveWorktree).toHaveBeenCalledWith('/repo.worktrees/develop', true);
+      expect(mockPruneWorktrees).toHaveBeenCalled();
     });
   });
 
@@ -339,6 +344,45 @@ describe('registerMergeCommands', () => {
 
       expect(mockShowErrorMessage).toHaveBeenCalledWith(
         expect.stringContaining('Something went wrong')
+      );
+    });
+
+    it('removes and prunes a temp worktree when merge conflicts', async () => {
+      mockGetCurrentBranch.mockResolvedValue('main');
+      mockListWorktrees.mockResolvedValue([]);
+      const handler = getCommandHandler();
+      mockShowQuickPick.mockResolvedValue({ label: 'develop', targetBranch: 'develop' });
+      mockShowInputBox.mockResolvedValue('test commit');
+      mockAddWorktreeExisting.mockResolvedValue(undefined);
+      mockWithProgress.mockImplementation(async (_opts: any, cb: Function) => cb());
+      mockMerge.mockRejectedValue(new Error('CONFLICT'));
+
+      await handler({ clone: { currentBranch: 'feat/test', dirName: 'feat/test' } });
+
+      expect(mockAddWorktreeExisting).toHaveBeenCalledWith('/repo.worktrees/develop', 'develop');
+      expect(mockRemoveWorktree).toHaveBeenCalledWith('/repo.worktrees/develop', true);
+      expect(mockPruneWorktrees).toHaveBeenCalled();
+      expect(mockShowWarningMessage).toHaveBeenCalledWith(
+        expect.stringContaining('Merge conflict detected')
+      );
+    });
+
+    it('removes and prunes a temp worktree when merge fails for another reason', async () => {
+      mockGetCurrentBranch.mockResolvedValue('main');
+      mockListWorktrees.mockResolvedValue([]);
+      const handler = getCommandHandler();
+      mockShowQuickPick.mockResolvedValue({ label: 'develop', targetBranch: 'develop' });
+      mockShowInputBox.mockResolvedValue('test commit');
+      mockAddWorktreeExisting.mockResolvedValue(undefined);
+      mockWithProgress.mockImplementation(async (_opts: any, cb: Function) => cb());
+      mockMerge.mockRejectedValue(new Error('disk full'));
+
+      await handler({ clone: { currentBranch: 'feat/test', dirName: 'feat/test' } });
+
+      expect(mockRemoveWorktree).toHaveBeenCalledWith('/repo.worktrees/develop', true);
+      expect(mockPruneWorktrees).toHaveBeenCalled();
+      expect(mockShowErrorMessage).toHaveBeenCalledWith(
+        expect.stringContaining('disk full')
       );
     });
   });

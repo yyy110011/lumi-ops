@@ -143,22 +143,26 @@ export function registerMergeCommands(
         createdTempWorktree = true;
       }
 
-      // 8. Execute merge
-      await vscode.window.withProgress({
-        location: vscode.ProgressLocation.Notification,
-        title: `Merging ${branchName} → ${targetBranch}`,
-        cancellable: false
-      }, async () => {
-        await merge(branchName, { root: effectiveRoot, commitMessage, cwd: mergeCwd });
-      });
-
-      // 9. Clean up temp worktree if we created one (conflict throws before reaching here)
-      if (createdTempWorktree) {
-        try {
-          await git.removeWorktree(mergeCwd);
-        } catch {
-          // Non-fatal — user can clean up manually or via GC
+      // 8. Execute merge. CLI merge aborts a failed squash so the worktree is
+      //    not left conflicted; temp worktrees are always removed afterwards.
+      try {
+        await vscode.window.withProgress({
+          location: vscode.ProgressLocation.Notification,
+          title: `Merging ${branchName} → ${targetBranch}`,
+          cancellable: false
+        }, async () => {
+          await merge(branchName, { root: effectiveRoot, commitMessage, cwd: mergeCwd });
+        });
+      } catch (mergeError) {
+        if (createdTempWorktree) {
+          await cleanupTempWorktree(git, mergeCwd);
         }
+        throw mergeError;
+      }
+
+      // 9. Clean up temp worktree after a successful merge
+      if (createdTempWorktree) {
+        await cleanupTempWorktree(git, mergeCwd);
       }
 
       // 10. Post-merge: offer to delete the source clone
@@ -184,7 +188,7 @@ export function registerMergeCommands(
       if (error.message === 'CONFLICT') {
         shadowTreeProvider.refresh();
         vscode.window.showWarningMessage(
-          `Merge conflict detected for ${branchName}. Please resolve conflicts manually.`
+          `Merge conflict detected for ${branchName}. The squash merge was aborted so the target worktree was not left conflicted.`
         );
       } else {
         vscode.window.showErrorMessage(`Merge failed: ${error.message}`);
@@ -193,4 +197,18 @@ export function registerMergeCommands(
   });
 
   return [mergeCmd];
+}
+
+/** Force-remove a temporary merge worktree and prune leftover admin dirs. */
+async function cleanupTempWorktree(git: GitUtils, mergeCwd: string): Promise<void> {
+  try {
+    await git.removeWorktree(mergeCwd, true);
+  } catch {
+    // Directory may already be gone
+  }
+  try {
+    await git.pruneWorktrees();
+  } catch {
+    // Non-fatal
+  }
 }

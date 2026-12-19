@@ -161,4 +161,41 @@ export class GitUtils {
     await this.git.raw(['rebase', baseBranch]);
   }
 
+  /**
+   * Best-effort automatic garbage collection.
+   * Uses `git gc --auto` so Git decides whether a gc is warranted.
+   * Never throws — a lock, warning, or gc failure must not break callers.
+   * Does not pass `--prune=now`.
+   */
+  async gcAuto(): Promise<void> {
+    try {
+      // Keep gc in-process so kill() does not return while a detached gc
+      // still holds locks that race with the next git command.
+      await this.git.raw(['-c', 'gc.autoDetach=false', 'gc', '--auto']);
+    } catch {
+      // Non-fatal: gc may warn, lose a lock race, or be a no-op.
+    }
+  }
+
+  /**
+   * Abort a squash merge and restore a clean working tree.
+   * `git merge --squash` often leaves no MERGE_HEAD, so `merge --abort`
+   * can fail; fall back to `--merge` and then `--hard`.
+   */
+  async abortSquashMerge(): Promise<void> {
+    try {
+      await this.git.raw(['merge', '--abort']);
+      return;
+    } catch {
+      // Squash merges frequently cannot be aborted this way.
+    }
+    try {
+      await this.git.raw(['reset', '--merge']);
+      return;
+    } catch {
+      // Fall through to a hard reset of this worktree only.
+    }
+    await this.git.raw(['reset', '--hard', 'HEAD']);
+  }
+
 }

@@ -61,10 +61,23 @@ export async function merge(branchName: string, options: {
       : (errorMsg.includes('CONFLICT') || errorMsg.toLowerCase().includes('conflict'));
     if (isConflict) {
       console.error(chalk.yellow(`\n⚠️  Merge Conflict detected.`));
+      // Leave no half-applied squash in this worktree. Callers that created a
+      // temporary worktree can then remove it cleanly.
+      try {
+        await git.abortSquashMerge();
+      } catch {
+        // Best-effort: still report CONFLICT even if reset fails.
+      }
       throw new Error('CONFLICT');
     }
 
-    // General failure
+    // General failure — still try to unwind a partial squash so the worktree
+    // is not left dirty for a later `git worktree remove`.
+    try {
+      await git.abortSquashMerge();
+    } catch {
+      // Best-effort
+    }
     console.error(chalk.red(`\n❌ Failed to merge: ${errorMsg}`));
     throw error;
   }

@@ -405,10 +405,12 @@ export function registerCloneOpsTools(server: McpServer): void {
               // ignore
             }
 
-            // Abort the merge in the temp worktree so it can be cleaned up
+            // Abort the squash in the temp worktree so it can be cleaned up.
+            // Squash merges often have no MERGE_HEAD, so use abortSquashMerge.
             if (usedTempWorktree) {
               try {
-                execSync('git merge --abort', { cwd: mergeCwd });
+                const mergeGit = new GitUtils(mergeCwd);
+                await mergeGit.abortSquashMerge();
                 const cleanupGit = new GitUtils(effectiveRoot);
                 await cleanupGit.removeWorktree(mergeCwd, true);
                 await cleanupGit.pruneWorktrees();
@@ -431,9 +433,11 @@ export function registerCloneOpsTools(server: McpServer): void {
             };
           }
 
-          // Non-conflict error — clean up temp worktree
+          // Non-conflict error — abort any partial squash, then clean up temp worktree
           if (usedTempWorktree) {
             try {
+              const mergeGit = new GitUtils(mergeCwd);
+              await mergeGit.abortSquashMerge();
               const cleanupGit = new GitUtils(effectiveRoot);
               await cleanupGit.removeWorktree(mergeCwd, true);
               await cleanupGit.pruneWorktrees();

@@ -8,9 +8,12 @@ export function registerBranchCommands(
 ): vscode.Disposable[] {
   const { rootPath, creatorProvider } = deps;
 
-  const getBranches = vscode.commands.registerCommand('lumi-ops.getBranches', async (repoRoot?: string) => {
+  const getBranches = vscode.commands.registerCommand('lumi-ops.getBranches', async (repoRootOrOpts?: string | { repoRoot?: string; fetch?: boolean }) => {
     // Use provided repoRoot (from webview repo selector) or fallback to primary rootPath
-    const effectiveRoot = repoRoot || rootPath;
+    const opts = typeof repoRootOrOpts === 'object' && repoRootOrOpts !== null
+      ? repoRootOrOpts
+      : { repoRoot: repoRootOrOpts, fetch: false };
+    const effectiveRoot = opts.repoRoot || rootPath;
     if (!effectiveRoot) return;
     try {
       const git = new GitUtils(effectiveRoot);
@@ -30,8 +33,12 @@ export function registerBranchCommands(
       const localBranches = allLocal.filter(b => b !== currentBranch);
       const localSet = new Set(allLocal);
 
-      // Fetch remote refs (non-fatal if offline)
-      try { await git.fetchRemote(); } catch (_) { /* offline — skip */ }
+      // Default: read already-known remote-tracking refs. Do not fetch on
+      // webview load, dropdown open, repo switch, or background polls.
+      // An explicit `{ fetch: true }` refresh may update a single remote.
+      if (opts.fetch) {
+        try { await git.fetchRemote('origin'); } catch (_) { /* offline — skip */ }
+      }
 
       // Remote branches not already local
       const remoteBranches = (await git.listRemoteBranches())

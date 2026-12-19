@@ -9,7 +9,7 @@ export function registerSpawnCommands(
   const { rootPath, allRoots, shadowTreeProvider, creatorProvider, missionTemplateProvider } = deps;
 
   const refresh = vscode.commands.registerCommand('lumi-ops.refresh', () => {
-    shadowTreeProvider.refresh();
+    shadowTreeProvider.refresh({ checkConflicts: true });
   });
 
   const spawnCmd = vscode.commands.registerCommand('lumi-ops.spawn', async (args?: { branch: string, description: string, baseBranch?: string, templates?: { name: string; content: string }[], repoRoot?: string }) => {

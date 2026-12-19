@@ -346,27 +346,61 @@ Add JWT-based authentication to the Express.js API.
     }
   }
 
-  // -- Polling for live updates + branch change detection (fallback) --
-  let lastKnownBranch: string | undefined;
-  const pollInterval = setInterval(async () => {
-    shadowTreeProvider.refresh();
+  // -- Event-driven refresh (no 5s `git status` loop) --
+  // Conflict badges are rechecked on window focus and explicit refresh.
+  // Watchers and a slow fallback only re-list worktrees.
+  const refreshTreeLight = () => {
+    shadowTreeProvider.refresh({ checkConflicts: false });
+  };
 
-    // Detect branch changes and refresh dropdown data
-    if (rootPath) {
-      try {
-        const git = new GitUtils(rootPath);
-        const current = await git.getCurrentBranch();
-        if (lastKnownBranch !== undefined && current !== lastKnownBranch) {
-          vscode.commands.executeCommand('lumi-ops.getBranches');
-        }
-        lastKnownBranch = current;
-      } catch {
-        // ignore git errors
+  context.subscriptions.push(
+    vscode.window.onDidChangeWindowState((e) => {
+      if (e.focused) {
+        shadowTreeProvider.refresh({ checkConflicts: true });
+        vscode.commands.executeCommand('lumi-ops.getBranches');
       }
-    }
-  }, 5000);
+    }),
+  );
 
-  // Clean up on deactivate
+  for (const watchRoot of allRoots) {
+    const gitDir = path.join(watchRoot, '.git');
+    const headPath = path.join(gitDir, 'HEAD');
+    try {
+      if (fs.existsSync(headPath)) {
+        let headDebounce: ReturnType<typeof setTimeout> | null = null;
+        const headWatcher = fs.watch(headPath, () => {
+          if (headDebounce) clearTimeout(headDebounce);
+          headDebounce = setTimeout(() => {
+            refreshTreeLight();
+            vscode.commands.executeCommand('lumi-ops.getBranches');
+          }, 150);
+        });
+        context.subscriptions.push({ dispose: () => headWatcher.close() });
+      }
+    } catch (e) {
+      console.error(`[lumi-ops] Failed to watch HEAD for ${watchRoot}:`, e);
+    }
+
+    const worktreesAdminDir = path.join(gitDir, 'worktrees');
+    try {
+      if (fs.existsSync(worktreesAdminDir)) {
+        let wtDebounce: ReturnType<typeof setTimeout> | null = null;
+        const worktreeWatcher = fs.watch(worktreesAdminDir, () => {
+          if (wtDebounce) clearTimeout(wtDebounce);
+          wtDebounce = setTimeout(() => { refreshTreeLight(); }, 150);
+        });
+        context.subscriptions.push({ dispose: () => worktreeWatcher.close() });
+      }
+    } catch (e) {
+      console.error(`[lumi-ops] Failed to watch worktrees for ${watchRoot}:`, e);
+    }
+  }
+
+  // Slow fallback so a missed watcher still converges, without `git status`.
+  const pollInterval = setInterval(() => {
+    refreshTreeLight();
+  }, 60000);
+
   context.subscriptions.push({
     dispose: () => clearInterval(pollInterval)
   });

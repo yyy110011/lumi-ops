@@ -233,4 +233,21 @@ describe('ShadowTreeProvider.getChildren — prunable self-tidy', () => {
 
     expect(git.pruneWorktrees).not.toHaveBeenCalled(); // zero work in steady state
   });
+
+  it('skips git status conflict checks on a light refresh', async () => {
+    const git = setup([
+      makeClone({ dirName: 'root', currentBranch: 'main', branch: 'main', path: '/repo', isShadow: false, isMain: true }),
+      makeClone({ dirName: 'feat/live', path: '/repo.worktrees/feat/live' }),
+    ]);
+    const provider = new ShadowTreeProvider(['/repo'], '/ext', fakeBus);
+
+    await provider.getChildren();
+    expect(git.hasConflicts).toHaveBeenCalled();
+
+    git.hasConflicts.mockClear();
+    provider.refresh({ checkConflicts: false });
+    await provider.getChildren();
+
+    expect(git.hasConflicts).not.toHaveBeenCalled();
+  });
 });
