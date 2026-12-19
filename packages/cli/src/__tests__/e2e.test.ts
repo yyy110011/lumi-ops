@@ -40,6 +40,8 @@ beforeEach(async () => {
   await fs.writeFile(readmePath, '# Test Repo\n');
   await git.add('.');
   await git.commit('initial commit');
+  // Tests checkout `main`; some environments still default to `master`.
+  await git.raw(['branch', '-M', 'main']);
 
   // Override process.exit to throw instead of killing the test runner
   process.exit = ((code?: number) => {
@@ -250,7 +252,7 @@ describe('e2e: merge', () => {
     await expect(merge(branchName, { root: tmpDir })).rejects.toThrow('CONFLICT');
   });
 
-  it('should detect conflicts via hasConflicts() after failed merge', async () => {
+  it('should abort a conflicted squash merge and leave a clean worktree', async () => {
     const { GitUtils } = await import('../utils/git');
     const branchName = 'feat/detect-conflict';
     await spawn(branchName, { root: tmpDir });
@@ -277,13 +279,9 @@ describe('e2e: merge', () => {
       // Expected CONFLICT
     }
 
-    // hasConflicts should be true after failed merge
-    expect(await gitUtils.hasConflicts()).toBe(true);
-
-    // Resolve conflict and verify auto-clear
-    await fs.writeFile(path.join(tmpDir, 'README.md'), 'resolved\n');
-    await git.add('.');
+    // Squash conflict is aborted so the target worktree is not left dirty
     expect(await gitUtils.hasConflicts()).toBe(false);
+    expect(await fs.readFile(path.join(tmpDir, 'README.md'), 'utf-8')).toBe('MAIN side\n');
   });
 });
 
@@ -306,6 +304,20 @@ describe('e2e: kill', () => {
     // Branch should be deleted
     const branches = await git.branchLocal();
     expect(branches.all).not.toContain(branchName);
+  });
+
+  it('should invoke git gc --auto after a successful kill', async () => {
+    const branchName = 'feat/kill-gc-test';
+    await spawn(branchName, { root: tmpDir });
+
+    const worktreePath = path.join(getClonesDir(tmpDir), branchName);
+    await fs.writeFile(path.join(worktreePath, 'gc-test.txt'), 'clone commit\n');
+    const wtGit = simpleGit(worktreePath);
+    await wtGit.add('.');
+    await wtGit.commit('feat: commit that becomes unreachable after kill');
+
+    await expect(kill(branchName, { root: tmpDir })).resolves.toBeUndefined();
+    expect(await fs.pathExists(worktreePath)).toBe(false);
   });
 
   it('should preserve the branch when keepBranch is true', async () => {

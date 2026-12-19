@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.6.2
+
+### 🐛 Bug Fixes
+- **Best-effort `git gc --auto` after kill** — Successful `kill()` now runs `git gc --auto` so unreachable clone commits can be collected. Failures are non-fatal, and `--prune=now` is never used.
+- **No automatic all-remotes fetch in the branch picker** — `lumi-ops.getBranches` reads local and existing remote-tracking refs by default. It no longer runs `git fetch` on webview load, dropdown open, repo switch, or background refresh. An explicit `{ fetch: true }` refresh fetches only `origin`.
+- **Temp worktree cleanup on merge conflict** — Extension merge now force-removes and prunes a temporary target worktree after conflict or error. Failed squash merges are aborted so the worktree is not left dirty.
+- **Stopped 5-second `git status` polling** — The Active Clones view refreshes from file/ref watchers, window focus, manual refresh, and a 60-second fallback that does not run `git status --porcelain` across every worktree.
+
 ## v0.6.1
 
 ### 📌 Project Status

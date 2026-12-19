@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockGitUtils = {
   mergeSquash: vi.fn(),
   commit: vi.fn(),
+  abortSquashMerge: vi.fn(),
 };
 
 vi.mock('../utils/git', () => ({
@@ -36,6 +37,7 @@ describe('merge', () => {
     vi.clearAllMocks();
     mockGitUtils.mergeSquash.mockResolvedValue(undefined);
     mockGitUtils.commit.mockResolvedValue(undefined);
+    mockGitUtils.abortSquashMerge.mockResolvedValue(undefined);
     // Default: the unmerged-paths probe reports a clean state
     mockExecSync.mockReturnValue('');
   });
@@ -99,6 +101,7 @@ describe('merge', () => {
     mockGitUtils.mergeSquash.mockRejectedValue(new Error('CONFLICT (content): merge conflict in file.ts'));
 
     await expect(merge(branchName, options)).rejects.toThrow('CONFLICT');
+    expect(mockGitUtils.abortSquashMerge).toHaveBeenCalledTimes(1);
   });
 
   it('should throw CONFLICT on a localized error message when git reports unmerged paths', async () => {
@@ -146,6 +149,7 @@ describe('merge', () => {
     mockGitUtils.mergeSquash.mockRejectedValue(originalError);
 
     await expect(merge(branchName, options)).rejects.toThrow(originalError);
+    expect(mockGitUtils.abortSquashMerge).toHaveBeenCalledTimes(1);
   });
 
   // --- Combined: cwd + commitMessage ---

@@ -409,4 +409,36 @@ describe('GitUtils', () => {
       await expect(gitUtils.rebase('main')).rejects.toThrow('CONFLICT');
     });
   });
+
+  describe('gcAuto', () => {
+    it('should call git gc --auto', async () => {
+      mockGit.raw.mockResolvedValue('');
+      await gitUtils.gcAuto();
+      expect(mockGit.raw).toHaveBeenCalledWith(['-c', 'gc.autoDetach=false', 'gc', '--auto']);
+    });
+
+    it('should swallow gc failures', async () => {
+      mockGit.raw.mockRejectedValue(new Error('gc failed'));
+      await expect(gitUtils.gcAuto()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('abortSquashMerge', () => {
+    it('should abort when merge --abort succeeds', async () => {
+      mockGit.raw.mockResolvedValue('');
+      await gitUtils.abortSquashMerge();
+      expect(mockGit.raw).toHaveBeenCalledWith(['merge', '--abort']);
+    });
+
+    it('should fall back to reset --merge then reset --hard', async () => {
+      mockGit.raw
+        .mockRejectedValueOnce(new Error('no merge'))
+        .mockRejectedValueOnce(new Error('reset --merge failed'))
+        .mockResolvedValueOnce('');
+      await gitUtils.abortSquashMerge();
+      expect(mockGit.raw).toHaveBeenNthCalledWith(1, ['merge', '--abort']);
+      expect(mockGit.raw).toHaveBeenNthCalledWith(2, ['reset', '--merge']);
+      expect(mockGit.raw).toHaveBeenNthCalledWith(3, ['reset', '--hard', 'HEAD']);
+    });
+  });
 });

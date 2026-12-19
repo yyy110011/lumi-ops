@@ -8,6 +8,7 @@ const { mockGitUtils, mockFs, mockExecSync, mockMigrate } = vi.hoisted(() => ({
     deleteBranch: vi.fn(),
     pruneWorktrees: vi.fn(),
     listWorktrees: vi.fn(),
+    gcAuto: vi.fn(),
   },
   mockFs: {
     readJSON: vi.fn(),
@@ -63,6 +64,7 @@ describe('kill', () => {
     mockGitUtils.removeWorktree.mockResolvedValue(undefined);
     mockGitUtils.deleteBranch.mockResolvedValue(undefined);
     mockGitUtils.listWorktrees.mockResolvedValue([]);
+    mockGitUtils.gcAuto.mockResolvedValue(undefined);
     mockFs.readJSON.mockRejectedValue(new Error('ENOENT'));
     mockFs.writeJSON.mockResolvedValue(undefined);
     mockFs.pathExists.mockResolvedValue(false);
@@ -78,6 +80,14 @@ describe('kill', () => {
 
     expect(mockGitUtils.removeWorktree).toHaveBeenCalledWith(targetPath, true);
     expect(mockGitUtils.deleteBranch).toHaveBeenCalledWith('feat/old-feature', true);
+    expect(mockGitUtils.gcAuto).toHaveBeenCalledTimes(1);
+  });
+
+  it('should still succeed when git gc --auto fails', async () => {
+    mockGitUtils.gcAuto.mockRejectedValue(new Error('gc lock'));
+
+    await expect(kill(identifier, { root: rootDir })).resolves.toBeUndefined();
+    expect(mockGitUtils.gcAuto).toHaveBeenCalledTimes(1);
   });
 
   it('should NOT delete branch when keepBranch is true', async () => {

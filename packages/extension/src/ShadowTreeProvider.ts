@@ -48,6 +48,10 @@ export class ShadowTreeProvider implements vscode.TreeDataProvider<ShadowItem> {
   private lastFocusedClone: string | null = null;
   /** Cached grouped clones for multi-root tree children lookup */
   private _repoCloneCache: Map<string, EnrichedClone[]> = new Map();
+  /** Last known conflict flags, reused when a refresh skips `git status`. */
+  private conflictCache: Map<string, boolean> = new Map();
+  /** When false, the next getChildren() reuses cached conflict flags. */
+  private checkConflictsOnNextLoad = true;
 
   constructor(
     private workspaceRoots: string[],
@@ -73,8 +77,13 @@ export class ShadowTreeProvider implements vscode.TreeDataProvider<ShadowItem> {
 
   private _busDisposable: vscode.Disposable;
 
-  /** Full refresh: clears item cache, re-fetches from git */
-  refresh(): void {
+  /**
+   * Full refresh: clears item cache, re-fetches from git.
+   * Pass `{ checkConflicts: false }` for background/fallback refreshes so we
+   * do not run `git status --porcelain` across every worktree.
+   */
+  refresh(options?: { checkConflicts?: boolean }): void {
+    this.checkConflictsOnNextLoad = options?.checkConflicts !== false;
     this.itemCache.clear();
     this._onDidChangeTreeData.fire();
   }
@@ -179,6 +188,8 @@ export class ShadowTreeProvider implements vscode.TreeDataProvider<ShadowItem> {
     if (this.workspaceRoots.length === 0) return [];
 
     const allClones: EnrichedClone[] = [];
+    const shouldCheckConflicts = this.checkConflictsOnNextLoad;
+    this.checkConflictsOnNextLoad = true;
 
     for (const workspaceRoot of this.workspaceRoots) {
       try {
@@ -218,18 +229,28 @@ export class ShadowTreeProvider implements vscode.TreeDataProvider<ShadowItem> {
           }
         }
 
-        // Check conflicts in parallel
-        const conflictResults = await Promise.all(
-          clones.map(async (c) => {
-            try {
-              const wtGit = new GitUtils(c.path);
-              return await wtGit.hasConflicts();
-            } catch {
-              return false;
-            }
-          })
-        );
-        clones.forEach((c, i) => { (c as EnrichedClone).hasConflict = conflictResults[i]; });
+        if (shouldCheckConflicts) {
+          const conflictResults = await Promise.all(
+            clones.map(async (c) => {
+              try {
+                const wtGit = new GitUtils(c.path);
+                return await wtGit.hasConflicts();
+              } catch {
+                return false;
+              }
+            })
+          );
+          clones.forEach((c, i) => {
+            const enriched = c as EnrichedClone;
+            enriched.hasConflict = conflictResults[i];
+            this.conflictCache.set(cacheKey(workspaceRoot, c.dirName || c.path), conflictResults[i]);
+          });
+        } else {
+          clones.forEach((c) => {
+            const enriched = c as EnrichedClone;
+            enriched.hasConflict = this.conflictCache.get(cacheKey(workspaceRoot, c.dirName || c.path)) ?? false;
+          });
+        }
 
         allClones.push(...(clones as EnrichedClone[]));
       } catch (e) {

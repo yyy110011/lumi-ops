@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     commit: vi.fn(),
     removeWorktree: vi.fn(),
     pruneWorktrees: vi.fn(),
+    abortSquashMerge: vi.fn(),
   };
   // Persistent storage for tool registrations — NOT cleared by vi.clearAllMocks
   const toolRegistry: Record<string, (...args: any[]) => Promise<any>> = {};
@@ -508,6 +509,7 @@ describe('merge_clone tool', () => {
     mocks.gitUtils.addWorktreeExisting.mockResolvedValue(undefined);
     mocks.gitUtils.removeWorktree.mockResolvedValue(undefined);
     mocks.gitUtils.pruneWorktrees.mockResolvedValue(undefined);
+    mocks.gitUtils.abortSquashMerge.mockResolvedValue(undefined);
     // Default: all execSync calls return empty (for git reset, rm, etc.)
     mocks.execSync.mockReturnValue('');
   });

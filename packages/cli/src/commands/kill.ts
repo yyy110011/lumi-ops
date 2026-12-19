@@ -192,6 +192,15 @@ export async function kill(identifier: string, options: { root: string; keepBran
       // No metadata file — nothing to clean
     }
 
+    // 5. Best-effort gc after the worktree and branch are gone. Unreachable
+    //    clone commits otherwise linger until a later auto-gc. Never fail kill
+    //    if gc warns, loses a lock race, or decides nothing needs collecting.
+    try {
+      await git.gcAuto();
+    } catch {
+      // gcAuto is already non-throwing; keep kill resilient anyway.
+    }
+
     console.log(chalk.green(`\n✅ Shadow clone ${identifier} successfully killed.`));
   } catch (error: any) {
     console.error(chalk.red(`\n❌ Failed to kill shadow clone: ${error.message}`));
